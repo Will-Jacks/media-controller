@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { buildApp, tokensMatch } from './app.js';
+import { buildApp, isTrustedExtensionRequest, tokensMatch } from './app.js';
+import { ExtensionAdapter } from './player/extensionAdapter.js';
 import { PlayerOfflineError } from './player/playerAdapter.js';
 import { StatePoller } from './poller.js';
 import { fakeAdapter, ONLINE_STATE } from './testing.js';
@@ -148,5 +149,82 @@ describe('WebSocket /ws', () => {
     expect(await c.nth(3)).toEqual({ type: 'error', message: 'player offline' });
     expect(await c.nth(4)).toEqual({ type: 'state', payload: OFFLINE_STATE });
     c.ws.close();
+  });
+});
+
+describe('isTrustedExtensionRequest', () => {
+  const ext = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+
+  it('aceita extensão conectando pelo próprio PC', () => {
+    expect(isTrustedExtensionRequest('127.0.0.1', ext)).toBe(true);
+    expect(isTrustedExtensionRequest('::1', ext)).toBe(true);
+    expect(isTrustedExtensionRequest('::ffff:127.0.0.1', ext)).toBe(true);
+  });
+
+  it('recusa outros aparelhos da rede', () => {
+    expect(isTrustedExtensionRequest('192.168.0.20', ext)).toBe(false);
+  });
+
+  it('recusa sites e conexões sem Origin', () => {
+    expect(isTrustedExtensionRequest('127.0.0.1', 'https://evil.example')).toBe(false);
+    expect(isTrustedExtensionRequest('127.0.0.1', 'chrome-extension://x/../evil')).toBe(
+      false,
+    );
+    expect(isTrustedExtensionRequest('127.0.0.1', undefined)).toBe(false);
+  });
+});
+
+describe('WebSocket /extension', () => {
+  async function setupExtension() {
+    const extension = new ExtensionAdapter();
+    const poller = new StatePoller(extension);
+    app = await buildApp({
+      adapter: extension,
+      poller,
+      getClientToken: () => TOKEN,
+      extension,
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as { port: number };
+    return { extension, poller, port };
+  }
+
+  it('recusa conexão sem Origin de extensão', async () => {
+    const { port } = await setupExtension();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, {
+      origin: 'https://music.youtube.com',
+    });
+    const code = await new Promise((resolve) => ws.on('close', resolve));
+    expect(code).toBe(4401);
+  });
+
+  it('liga a extensão ao celular de ponta a ponta', async () => {
+    const { port, poller } = await setupExtension();
+    const ext = new WebSocket(`ws://127.0.0.1:${port}/extension`, {
+      origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    });
+    await new Promise((resolve) => ext.on('open', resolve));
+    const commands: unknown[] = [];
+    ext.on('message', (data) => {
+      const cmd = JSON.parse(data.toString());
+      commands.push(cmd);
+      ext.send(JSON.stringify({ type: 'ack', id: cmd.id, ok: true }));
+    });
+
+    const tab = { ...ONLINE_STATE, status: undefined };
+    ext.send(JSON.stringify({ type: 'state', payload: tab }));
+    await expect
+      .poll(async () => (await poller.refresh(), poller.state.status))
+      .toBe('online');
+
+    const phone = connect(port, TOKEN);
+    expect(await phone.nth(1)).toEqual({ type: 'state', payload: ONLINE_STATE });
+    phone.ws.send(JSON.stringify({ type: 'command', action: 'seek', value: 33 }));
+
+    await expect
+      .poll(() => commands)
+      .toEqual([{ type: 'command', id: 1, action: 'seek', value: 33 }]);
+    phone.ws.close();
+    ext.close();
   });
 });

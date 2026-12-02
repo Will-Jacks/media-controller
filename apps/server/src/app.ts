@@ -5,6 +5,7 @@ import { join, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import {
+  EXTENSION_WS_PATH,
   parseClientMessage,
   TOKEN_QUERY_PARAM,
   WS_CLOSE_UNAUTHORIZED,
@@ -21,6 +22,7 @@ import {
   PlayerOfflineError,
   type PlayerAdapter,
 } from './player/playerAdapter.js';
+import type { ExtensionAdapter } from './player/extensionAdapter.js';
 import type { StatePoller } from './poller.js';
 
 export interface AppDeps {
@@ -33,6 +35,27 @@ export interface AppDeps {
   /** Intervalo do ping que derruba conexões mortas (ms). */
   heartbeatMs?: number;
   logger?: boolean;
+  /** Quando o backend é a extensão do navegador, habilita o endpoint /extension. */
+  extension?: ExtensionAdapter;
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * A extensão roda no mesmo PC. Exigir conexão local e origem de extensão
+ * impede que outro aparelho da rede, ou um site aberto no navegador, se passe
+ * por ela (sites não conseguem falsificar o cabeçalho Origin).
+ */
+export function isTrustedExtensionRequest(
+  remoteAddress: string | undefined,
+  origin?: string,
+) {
+  return (
+    !!remoteAddress &&
+    LOOPBACK.has(remoteAddress) &&
+    !!origin &&
+    /^(chrome-extension|moz-extension):\/\/[\w-]+$/.test(origin)
+  );
 }
 
 export function tokensMatch(given: string | null | undefined, expected: string) {
@@ -147,6 +170,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   });
 
+  if (deps.extension) {
+    const extension = deps.extension;
+    app.get(EXTENSION_WS_PATH, { websocket: true }, (socket, req) => {
+      if (!isTrustedExtensionRequest(req.socket.remoteAddress, req.headers.origin)) {
+        socket.close(WS_CLOSE_UNAUTHORIZED, 'apenas a extensão local pode conectar');
+        return;
+      }
+      extension.attach(socket);
+    });
+  }
+
   app.get('/healthz', async () => ({ ok: true, player: poller.state.status }));
 
   if (webDist && existsSync(join(webDist, 'index.html'))) {
@@ -162,7 +196,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith(WS_PATH)) {
+      if (
+        req.method === 'GET' &&
+        !req.url.startsWith(WS_PATH) &&
+        !req.url.startsWith(EXTENSION_WS_PATH)
+      ) {
         return reply.sendFile('index.html');
       }
       return reply.code(404).send({ error: 'not found' });

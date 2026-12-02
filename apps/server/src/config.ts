@@ -9,7 +9,11 @@ import { z } from 'zod';
 import { PEAR_DEFAULT_URL, type TokenStore } from './player/pearAdapter.js';
 
 /** Configuração lida das variáveis de ambiente. */
+export type PlayerBackend = 'extension' | 'pear';
+
 export interface ServerOptions {
+  /** De onde vem o player: extensão do navegador (padrão) ou pear-desktop. */
+  player: PlayerBackend;
   host: string;
   port: number;
   pearUrl: string;
@@ -30,7 +34,15 @@ export function readOptions(
   const webDist = resolve(env.WEB_DIST ?? join(here, '../../web/dist'));
   // Em `npm run dev` o PWA é servido pelo Vite (porta 5173), que repassa /ws para cá.
   const devMode = argv.includes('--dev') || !existsSync(join(webDist, 'index.html'));
+  const playerArg = argv
+    .find((a) => a.startsWith('--player='))
+    ?.slice('--player='.length);
+  const player = (playerArg ?? env.PLAYER ?? 'extension').toLowerCase();
+  if (player !== 'extension' && player !== 'pear') {
+    throw new Error(`player inválido: "${player}" (use "extension" ou "pear")`);
+  }
   return {
+    player,
     host: env.HOST ?? '0.0.0.0',
     port,
     pearUrl: env.PEAR_URL ?? PEAR_DEFAULT_URL,

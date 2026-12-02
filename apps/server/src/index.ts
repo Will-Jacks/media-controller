@@ -4,7 +4,9 @@ import qrcode from 'qrcode-terminal';
 import { buildApp } from './app.js';
 import { LocalStore, readOptions } from './config.js';
 import { getLocalAddresses, isTailscale } from './network.js';
+import { ExtensionAdapter } from './player/extensionAdapter.js';
 import { PearAdapter } from './player/pearAdapter.js';
+import type { PlayerAdapter } from './player/playerAdapter.js';
 import { StatePoller } from './poller.js';
 
 const options = readOptions();
@@ -15,24 +17,37 @@ if (process.argv.includes('--new-token')) {
   console.log('Token do celular renovado. Escaneie o novo QR code.');
 }
 
-const adapter = new PearAdapter({
-  baseUrl: options.pearUrl,
-  tokenStore: store.pearTokenStore(),
-  onAuthRequest: () =>
-    console.log(
-      '\n🔐 Pedindo autorização ao pear-desktop: clique em "Permitir" na janela que abriu no PC.\n',
-    ),
-});
+let adapter: PlayerAdapter;
+let extension: ExtensionAdapter | undefined;
+if (options.player === 'pear') {
+  adapter = new PearAdapter({
+    baseUrl: options.pearUrl,
+    tokenStore: store.pearTokenStore(),
+    onAuthRequest: () =>
+      console.log(
+        '\n🔐 Pedindo autorização ao pear-desktop: clique em "Permitir" na janela que abriu no PC.\n',
+      ),
+  });
+} else {
+  extension = new ExtensionAdapter({
+    // Estado novo da aba: repassa ao celular sem esperar o próximo ciclo.
+    onStateUpdate: () => void poller.refresh(),
+  });
+  adapter = extension;
+}
 
 const poller = new StatePoller(adapter, { intervalMs: options.pollIntervalMs });
 let lastStatus: string | undefined;
 poller.on('state', (state) => {
   if (state.status === lastStatus) return;
   lastStatus = state.status;
+  const name = options.player === 'pear' ? 'pear-desktop' : 'YouTube Music (extensão)';
   console.log(
     state.status === 'online'
-      ? '🎵 pear-desktop conectado'
-      : `⏸  pear-desktop offline: tentando reconectar em ${options.pearUrl}`,
+      ? `🎵 ${name} conectado`
+      : options.player === 'pear'
+        ? `⏸  pear-desktop offline: tentando reconectar em ${options.pearUrl}`
+        : '⏸  YouTube Music offline: abra music.youtube.com no Chrome com a extensão instalada',
   );
 });
 poller.on('failure', (err) => console.warn(`⚠️  ${err.message}`));
@@ -42,6 +57,7 @@ const app = await buildApp({
   poller,
   getClientToken: () => store.clientToken,
   webDist: options.webDist,
+  extension,
 });
 
 try {
@@ -64,6 +80,9 @@ function printPairingInfo() {
 
   console.log('\nYTM Remote rodando');
   console.log(`  servidor: ${options.host}:${options.port}`);
+  console.log(
+    `  player:   ${options.player === 'pear' ? `pear-desktop (${options.pearUrl})` : 'extensão do navegador'}`,
+  );
   console.log(`  dados:    ${store.path}`);
 
   const main = addresses[0];
