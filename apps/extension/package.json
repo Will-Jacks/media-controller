@@ -1,0 +1,6 @@
+{
+  "name": "@ytm-remote/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Extensão do Chrome que liga a aba do YouTube Music ao servidor do YTM Remote. Carregue esta pasta em chrome://extensions (modo do desenvolvedor → Carregar sem compactação)."
+}

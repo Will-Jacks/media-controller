@@ -13,6 +13,17 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    files: ['apps/extension/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.webextensions },
+      sourceType: 'script',
+    },
+  },
+  {
+    files: ['apps/extension/background.js'],
+    languageOptions: { sourceType: 'module' },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },

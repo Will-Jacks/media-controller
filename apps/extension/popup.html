@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>YTM Remote</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-32.png" alt="" width="24" height="24" />
+      <h1>YTM Remote</h1>
+    </header>
+
+    <dl>
+      <dt>Servidor</dt>
+      <dd><span id="server-dot" class="dot"></span><span id="server">…</span></dd>
+      <dt>Abas do YouTube Music</dt>
+      <dd id="tabs">…</dd>
+      <dt>Tocando</dt>
+      <dd id="track">—</dd>
+    </dl>
+    <p id="error" class="error" hidden></p>
+    <p id="hint" class="hint" hidden></p>
+
+    <form id="port-form">
+      <label for="port">Porta do servidor</label>
+      <div class="row">
+        <input id="port" type="number" min="1" max="65535" required />
+        <button type="submit">Salvar</button>
+      </div>
+    </form>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
