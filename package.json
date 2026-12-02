@@ -1,0 +1,39 @@
+{
+  "name": "ytm-remote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Controle remoto do YouTube Music (pear-desktop) pelo iPhone, via PWA",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:shared": "npm run build -w @ytm-remote/shared",
+    "dev": "npm run build:shared && concurrently -k -n server,web -c blue,magenta \"npm run dev -w @ytm-remote/server\" \"npm run dev -w @ytm-remote/web\"",
+    "build": "npm run build:shared && npm run build -w @ytm-remote/web && npm run build -w @ytm-remote/server",
+    "start": "npm start -w @ytm-remote/server",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.2.0",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.1.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
