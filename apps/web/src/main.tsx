@@ -1,8 +1,15 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
+
+import { App } from './App';
+import './styles.css';
+
+// Atualiza o service worker sozinho quando houver build novo.
+registerSW({ immediate: true });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <p>YTM Remote: em construção</p>
+    <App />
   </StrictMode>,
 );

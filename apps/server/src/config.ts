@@ -22,17 +22,21 @@ export interface ServerOptions {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export function readOptions(env: NodeJS.ProcessEnv = process.env): ServerOptions {
+export function readOptions(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: string[] = process.argv,
+): ServerOptions {
   const port = Number(env.PORT ?? 8787);
   const webDist = resolve(env.WEB_DIST ?? join(here, '../../web/dist'));
-  const hasWebBuild = existsSync(join(webDist, 'index.html'));
+  // Em `npm run dev` o PWA é servido pelo Vite (porta 5173), que repassa /ws para cá.
+  const devMode = argv.includes('--dev') || !existsSync(join(webDist, 'index.html'));
   return {
     host: env.HOST ?? '0.0.0.0',
     port,
     pearUrl: env.PEAR_URL ?? PEAR_DEFAULT_URL,
     dataDir: resolve(env.YTM_REMOTE_DATA_DIR ?? join(homedir(), '.ytm-remote')),
     webDist,
-    publicPort: Number(env.PUBLIC_PORT ?? (hasWebBuild ? port : 5173)),
+    publicPort: Number(env.PUBLIC_PORT ?? (devMode ? 5173 : port)),
     pollIntervalMs: Number(env.POLL_INTERVAL_MS ?? 1000),
   };
 }
