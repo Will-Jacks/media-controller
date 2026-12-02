@@ -57,7 +57,14 @@ export interface PearAdapterOptions {
    * espera alguém clicar em "Permitir" no PC.
    */
   authTimeoutMs?: number;
+  /**
+   * Depois de uma recusa ("Negar"), quanto tempo esperar antes de abrir a
+   * janela de autorização de novo (ms).
+   */
+  authRetryAfterDenyMs?: number;
   fetch?: typeof fetch;
+  /** Relógio (para testes). */
+  now?: () => number;
   /** Chamado quando o pear-desktop vai mostrar a janela de autorização. */
   onAuthRequest?: () => void;
 }
@@ -94,7 +101,10 @@ export class PearAdapter implements PlayerAdapter {
   private readonly authTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly onAuthRequest?: () => void;
+  private readonly authRetryAfterDenyMs: number;
+  private readonly now: () => number;
   private pendingAuth?: Promise<string>;
+  private deniedAt?: number;
 
   constructor(options: PearAdapterOptions = {}) {
     this.baseUrl = (options.baseUrl ?? PEAR_DEFAULT_URL).replace(/\/+$/, '');
@@ -104,6 +114,8 @@ export class PearAdapter implements PlayerAdapter {
     this.authTimeoutMs = options.authTimeoutMs ?? 120_000;
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.onAuthRequest = options.onAuthRequest;
+    this.authRetryAfterDenyMs = options.authRetryAfterDenyMs ?? 60_000;
+    this.now = options.now ?? Date.now;
   }
 
   play = () => this.command('play');
@@ -227,6 +239,15 @@ export class PearAdapter implements PlayerAdapter {
   }
 
   private async authorize(): Promise<string> {
+    if (this.deniedAt !== undefined) {
+      const wait = this.deniedAt + this.authRetryAfterDenyMs - this.now();
+      if (wait > 0) {
+        // Mensagem fixa, para o log não repetir a cada consulta.
+        throw new PlayerAuthError(
+          'autorização negada no pear-desktop; aguardando para pedir de novo',
+        );
+      }
+    }
     this.onAuthRequest?.();
     const res = await this.fetchWithTimeout(
       `${this.baseUrl}/auth/${encodeURIComponent(this.clientId)}`,
@@ -235,8 +256,10 @@ export class PearAdapter implements PlayerAdapter {
     );
 
     if (res.status === 403) {
+      this.deniedAt = this.now();
       throw new PlayerAuthError('autorização negada no pear-desktop');
     }
+    this.deniedAt = undefined;
     if (!res.ok) {
       throw new PlayerRequestError(
         `pear-desktop respondeu ${res.status} em /auth`,

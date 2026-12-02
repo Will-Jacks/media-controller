@@ -153,6 +153,35 @@ describe('PearAdapter', () => {
       expect(tokens.get()).toBeUndefined();
     });
 
+    it('não abre a janela de autorização de novo logo após uma recusa', async () => {
+      let now = 0;
+      let deny = true;
+      const fake = fakeFetch(
+        pearServer({
+          'POST /auth/ytm-remote': () =>
+            deny ? new Response(null, { status: 403 }) : json({ accessToken: 'jwt-1' }),
+        }),
+      );
+      const adapter = new PearAdapter({
+        baseUrl: BASE,
+        fetch: fake.fetch,
+        tokenStore: tokens,
+        authRetryAfterDenyMs: 60_000,
+        now: () => now,
+      });
+      const authCalls = () => fake.calls.filter((c) => c.path.startsWith('/auth')).length;
+
+      await expect(adapter.getState()).rejects.toBeInstanceOf(PlayerAuthError);
+      now = 30_000;
+      await expect(adapter.getState()).rejects.toThrow(/aguardando/);
+      expect(authCalls()).toBe(1);
+
+      now = 60_000;
+      deny = false;
+      await expect(adapter.getState()).resolves.toMatchObject({ status: 'online' });
+      expect(authCalls()).toBe(2);
+    });
+
     it('lança PlayerAuthError se o token novo também for recusado', async () => {
       const { adapter } = make((call) =>
         call.path.startsWith('/auth')
